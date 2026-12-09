@@ -5,13 +5,40 @@ use std::sync::Mutex;
 
 use std::collections::BTreeMap;
 
-use rocket_ws::{Channel, Message, WebSocket};
+use rocket_ws::{ Channel, Message, WebSocket };
 
-use rocket::fs::{relative, FileServer};
-use rocket::{get, post, routes, Build, Rocket, State};
+use serde::{ Serialize, Deserialize };
 
-use rand::Rng;
 
+
+use rocket::serde::json::Json;
+use rocket::fs::{ relative, FileServer };
+use rocket::{ get, post, routes, Build, Rocket, State, http::Status, response::Result as RocketResult };
+
+/// Software configuration Values
+#[derive(Deserialize)]
+struct Settings {
+    base_url: String,
+}
+
+use config::{Config, Environment, File};
+/// Fetches config files and Environemnt Variables
+fn build_settings() -> Settings {
+    let settings: Settings = Config::builder()
+        .add_source(File::with_name("hft-revived").required(false))
+        .add_source(Environment::default())
+        .build().expect("Malformed Config!")
+        .try_deserialize().expect("Malformed Config!");
+
+    return settings
+}
+
+
+struct AppState {
+    // Room ids and Rooms
+    rooms: Mutex<BTreeMap<String, Room>>,
+    settings: Settings,
+}
 
 struct Room {
     // Messages to game from Controllers
@@ -20,13 +47,8 @@ struct Room {
     to_controllers: broadcast::Sender<Message>,
 }
 
-#[derive(Default)]
-struct AppState {
-    // One broadcast sender per room name.
-    rooms: Mutex<BTreeMap<String, Room>>,
-}
-
-#[get("/code")]
+use rand::Rng;
+/// Generates a room-id consisting of 6 Random Characters
 fn generate_room_id() -> String {
     const CHARSET: &[u8] = b"ABCDEFGHIJKLMNPRSTUVWXYZ123456789";
     let mut rng = rand::thread_rng();
@@ -36,8 +58,16 @@ fn generate_room_id() -> String {
         .collect()
 }
 
+/// Room data after creating the Room
+#[derive(Serialize)]
+struct RoomDetails {
+    room_id: String,
+    instance_url: String,
+}
+
+/// Creates a Room, and returns all details
 #[get("/create-room")]
-async fn create_new_room( state: &State<AppState> ) -> String {
+async fn create_new_room( state: &State<AppState> ) -> Json<RoomDetails> {
     let mut rooms = state.rooms.lock().expect("room mutex poisoned");
 
     let mut room_id = generate_room_id();
@@ -49,8 +79,8 @@ async fn create_new_room( state: &State<AppState> ) -> String {
         room_id = generate_room_id();
     }
 
-    let (to_game, _) = broadcast::channel(16);
-    let (to_controllers, _) = broadcast::channel(16);
+    let (to_game, _) = broadcast::channel(64);
+    let (to_controllers, _) = broadcast::channel(64);
     rooms.insert(
         room_id.clone(),
         Room {
@@ -59,8 +89,11 @@ async fn create_new_room( state: &State<AppState> ) -> String {
         },
     );
 
-    return room_id
+    let instance_url = state.settings.base_url.clone();
+
+    return Json( RoomDetails{ room_id, instance_url } )
 }
+
 
 async fn create_room( room: &str, state: &State<AppState> ) -> () {
     let mut rooms = state.rooms.lock().expect("room mutex poisoned");
@@ -79,33 +112,42 @@ async fn create_room( room: &str, state: &State<AppState> ) -> () {
     }
 }
 
-#[get("/ws/game/<room>")]
-async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Channel<'static> {
-    create_room(room, &state).await;
+#[get("/game-ws/<room>")]
+async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Result<Channel<'static>, Status> {
 
+    // Check if room exists
+    let mut rooms = state.rooms.lock().expect("room mutex poisoned");
+
+    if !rooms.contains_key(room) {
+        return Err(Status::NotFound);
+    }
+
+    drop(rooms);
+
+    // Fetch the rooms brodcast channels
     let (to_controllers, mut to_game_rx) = {
         let rooms = state.rooms.lock().expect("room mutex poisoned");
-        let room = rooms.get(room).expect("room was just created");
+        let room = rooms.get(room).expect("room existance was checked!");
         (room.to_controllers.clone(), room.to_game.subscribe())
     };
 
-    ws.channel(move |mut stream| {
+    // Start streaming
+    Ok(ws.channel(move |mut stream| {
         Box::pin(async move {
         use rocket::futures::{SinkExt, StreamExt};
 
         loop {
             rocket::tokio::select! {
+
+                // Handle incoming Packets
                 incoming = stream.next() => match incoming {
-                    // A close frame belongs to this game connection; don't
-                    // broadcast it and close every controller as well.
+                    // The Game disconnects
                     Some(Ok(Message::Close(_))) => break,
-                    // Tungstenite queues a Pong automatically after Ping;
-                    // flushing sends that response on this connection.
+                    // Respond to Ping
                     Some(Ok(Message::Ping(_))) => stream.flush().await?,
-                    // Pong is connection-level traffic, so don't relay it.
                     Some(Ok(Message::Pong(_))) => {}
                     Some(Ok(message @ (Message::Text(_) | Message::Binary(_)))) => {
-                        // Forward game messages to all connected controllers.
+                        // Relay message to Controllers
                         let _ = to_controllers.send(message);
                     }
                     // Raw frames aren't produced when reading WebSocket messages.
@@ -113,10 +155,10 @@ async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Channe
                     Some(Err(error)) => return Err(error),
                     None => break,
                 },
+
+                // Send outstanding Packets
                 outgoing = to_game_rx.recv() => match outgoing {
                     Ok(message) => stream.send(message).await?,
-                    // A slow game connection can miss messages; keep receiving
-                    // the newest messages from the broadcast channel.
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -125,36 +167,46 @@ async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Channe
 
         Ok(())
         })
-    })
+    }))
 }
 
-#[get("/ws/controller/<room>")]
-async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Channel<'static> {
-    create_room(room, &state).await;
+#[get("/controller-ws/<room>")]
+async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Result<Channel<'static>, Status> {
+    //create_room(room, &state).await;
 
+    // Check if room exists
+    let mut rooms = state.rooms.lock().expect("room mutex poisoned");
+
+    if !rooms.contains_key(room) {
+        return Err(Status::NotFound);
+    }
+
+    drop(rooms);
+
+    // Fetch the rooms brodcast channels
     let (mut to_controllers_rx, to_game) = {
         let rooms = state.rooms.lock().expect("room mutex poisoned");
         let room = rooms.get(room).expect("room was just created");
         (room.to_controllers.subscribe(), room.to_game.clone())
     };
 
-    ws.channel(move |mut stream| {
+    // Start streaming
+    Ok(ws.channel(move |mut stream| {
         Box::pin(async move {
         use rocket::futures::{SinkExt, StreamExt};
 
         loop {
             rocket::tokio::select! {
+
+                // handle incoming packets
                 incoming = stream.next() => match incoming {
-                    // A close frame belongs to this controller connection;
-                    // don't forward it to the game connection.
+                    // Close Connection
                     Some(Ok(Message::Close(_))) => break,
-                    // Tungstenite queues a Pong automatically after Ping;
-                    // flushing sends that response on this connection.
+                    // Respond to Ping
                     Some(Ok(Message::Ping(_))) => stream.flush().await?,
-                    // Pong is connection-level traffic, so don't relay it.
                     Some(Ok(Message::Pong(_))) => {}
                     Some(Ok(message @ (Message::Text(_) | Message::Binary(_)))) => {
-                        // Forward controller messages to the game connection.
+                        // Relay message to game
                         let _ = to_game.send(message);
                     }
                     // Raw frames aren't produced when reading WebSocket messages.
@@ -162,10 +214,10 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
                     Some(Err(error)) => return Err(error),
                     None => break,
                 },
+
+                // send outstanding packets
                 outgoing = to_controllers_rx.recv() => match outgoing {
                     Ok(message) => stream.send(message).await?,
-                    // A slow game connection can miss messages; keep receiving
-                    // the newest messages from the broadcast channel.
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -174,7 +226,7 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
 
         Ok(())
         })
-    })
+    }))
 }
 
 
@@ -182,11 +234,12 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
 async fn main() -> Result<(), rocket::Error> {
 
     rocket::build()
-        .mount("/", routes![game_ws, controller_ws, generate_room_id, create_new_room])
+        .mount("/v1/", routes![create_new_room, game_ws, controller_ws])
         .mount("/controller/", FileServer::from(relative!("controller")))
         .mount("/games/", FileServer::from(relative!("games")))
         .manage(AppState {
-            rooms: Mutex::new(BTreeMap::new()) 
+            rooms: Mutex::new(BTreeMap::new()),
+            settings: build_settings(),
         })
         .launch()
         .await?;
