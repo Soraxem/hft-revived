@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+rand = "0.8"
 rocket = "0.5"
 rocket_ws = "0.2"
 tokio = { version = "1", features = ["sync"] }
