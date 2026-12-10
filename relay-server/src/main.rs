@@ -19,6 +19,7 @@ use rocket::{ get, post, routes, Build, Rocket, State, http::Status, response::R
 #[derive(Deserialize)]
 struct Settings {
     base_url: String,
+    ws_base_url: String,
 }
 
 use config::{Config, Environment, File};
@@ -65,6 +66,7 @@ fn generate_room_id() -> String {
 struct RoomDetails {
     room_id: String,
     instance_url: String,
+    instance_ws_url: String,
 }
 
 /// Creates a Room, and returns all details
@@ -94,7 +96,8 @@ async fn create_new_room( state: &State<AppState> ) -> Json<RoomDetails> {
     );
 
     let instance_url = state.settings.base_url.clone();
-    return Json( RoomDetails{ room_id, instance_url } )
+    let instance_ws_url = state.settings.ws_base_url.clone();
+    return Json( RoomDetails{ room_id, instance_url, instance_ws_url } )
 }
 
 

@@ -9,3 +9,23 @@ position = Vector2(-64, -32)
 
 [node name="Camera2D" type="Camera2D" parent="." unique_id=1051435438]
 y_sort_enabled = true
+
+[node name="Control" type="Control" parent="." unique_id=1905421616]
+layout_mode = 3
+anchors_preset = 0
+offset_left = -136.0
+offset_right = 40.0
+offset_bottom = 40.0
+
+[node name="Button" type="Button" parent="Control" unique_id=2002532935]
+layout_mode = 0
+offset_right = 8.0
+offset_bottom = 8.0
+text = "Create Room"
+
+[node name="Label" type="Label" parent="Control" unique_id=476149776]
+layout_mode = 0
+offset_left = -206.0
+offset_right = -40.0
+offset_bottom = 56.0
+text = "Room ID"

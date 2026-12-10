@@ -2,7 +2,7 @@ export class ControllerCommunication {
     constructor({ room = "default", onMessage = () => {}, onStatusChange = () => {} } = {}) {
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
         const roomName = new URLSearchParams(window.location.search).get("room") || room;
-        const url = `${protocol}//${window.location.host}/ws/controller/${encodeURIComponent(roomName)}`;
+        const url = `${protocol}//${window.location.host}/v1/controller-ws/${encodeURIComponent(roomName)}`;
 
         this.onMessage = onMessage;
         this.onStatusChange = onStatusChange;
