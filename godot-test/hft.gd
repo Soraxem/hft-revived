@@ -85,9 +85,9 @@ func _physics_process(delta: float) -> void:
 					push_warning("Invalid JSON packet: " + text)
 					continue
 
-				#print("Parsed JSON: ", data)
-				remote_joystick = data
-				remote_joysticks[data.get("controller_id")] = data
+				print("Parsed JSON: ", data)
+				#remote_joystick = data
+				#remote_joysticks[data.get("controller_id")] = data
 		elif state == WebSocketPeer.STATE_CLOSING:
 			# Keep polling to achieve proper close.
 			pass

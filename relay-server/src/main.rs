@@ -11,6 +11,10 @@ use serde::{ Serialize, Deserialize };
 
 use rand::Rng;
 
+use serde_json::json;
+use serde_json::Value;
+
+
 use rocket::serde::json::Json;
 use rocket::fs::{ relative, FileServer };
 use rocket::{ get, post, routes, Build, Rocket, State, http::Status, response::Result as RocketResult };
@@ -41,9 +45,26 @@ struct AppState {
     settings: Settings,
 }
 
+#[derive(Clone, Serialize, Debug)]
+enum GameMessage {
+    ControllerMessage {
+        controller_id: String,
+        message: Value,
+    },
+    ControllerJoined {
+        controller_id: String,
+    },
+    ControllerLeft {
+        controller_id: String,
+    },
+    ControllerOverview {
+        controller_ids: BTreeSet<String>,
+    }
+}
+
 struct Room {
     // Messages to game from Controllers
-    to_game: broadcast::Sender<Message>,
+    to_game: broadcast::Sender<GameMessage>,
     // Messages to controllers from Game
     to_controllers: broadcast::Sender<Message>,
     // List of all Controller ids
@@ -100,25 +121,6 @@ async fn create_new_room( state: &State<AppState> ) -> Json<RoomDetails> {
     return Json( RoomDetails{ room_id, instance_url, instance_ws_url } )
 }
 
-
-async fn create_room( room: &str, state: &State<AppState> ) -> () {
-    let mut rooms = state.rooms.lock().expect("room mutex poisoned");
-    if !rooms.contains_key(room) {
-        // Create the channels while holding the mutex so only one Room is
-        // installed for a given name.
-        let (to_game, _) = broadcast::channel(16);
-        let (to_controllers, _) = broadcast::channel(16);
-        rooms.insert(
-            room.to_owned(),
-            Room {
-                to_game,
-                to_controllers,
-                controllers: BTreeSet::new(),
-            },
-        );
-    }
-}
-
 #[get("/game-ws/<room>")]
 async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Result<Channel<'static>, Status> {
 
@@ -165,7 +167,7 @@ async fn game_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> Result
 
                 // Send outstanding Packets
                 outgoing = to_game_rx.recv() => match outgoing {
-                    Ok(message) => stream.send(message).await?,
+                    Ok(message) => stream.send(Message::Text(json!(message).to_string().into())).await?,
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -220,6 +222,11 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
     // Explicitly drop all references to the rooms mutex, to prevent poisoning
     drop(rooms);
 
+    let join_message = GameMessage::ControllerJoined {
+        controller_id: controller_id.clone()
+    };
+    let _ = to_game.send(join_message);
+
     // Start streaming
     Ok(ws.channel(move |mut stream| {
         Box::pin(async move {
@@ -236,25 +243,16 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
                     Some(Ok(Message::Ping(_))) => stream.flush().await?,
                     Some(Ok(Message::Pong(_))) => {},
                     Some(Ok(Message::Text(text))) => {
-                        let tagged = match serde_json::from_str::<serde_json::Value>(&text) {
-                            Ok(serde_json::Value::Object(mut object)) => {
-                                object.insert(
-                                    "controller_id".to_owned(),
-                                    serde_json::Value::String(controller_id.clone()),
-                                );
-                                serde_json::Value::Object(object)
-                            }
-                            Ok(value) => serde_json::json!({
-                                "controller_id": controller_id,
-                                "payload": value
-                            }),
-                            Err(_) => serde_json::json!({
-                                "controller_id": controller_id,
-                                "payload": text.to_string()
-                            }),
+
+                        let message = GameMessage::ControllerMessage {
+                            controller_id: controller_id.clone(),
+                            message: serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text.to_string()))
                         };
 
-                        let _ = to_game.send(Message::Text(tagged.to_string().into()));
+                        print!("Message is: {message:?}");
+
+                        let _ = to_game.send(message);
+
                     },
                     Some(Ok(Message::Binary(_))) => {}
                     // Raw frames aren't produced when reading WebSocket messages.
@@ -271,6 +269,11 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
                 }
             }
         }
+
+        let left_message = GameMessage::ControllerLeft {
+            controller_id
+        };
+        let _ = to_game.send(left_message);
 
         Ok(())
         })
