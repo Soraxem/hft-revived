@@ -1,31 +1,35 @@
 [gd_scene format=3 uid="uid://dnas2lulqdiag"]
 
-[ext_resource type="PackedScene" uid="uid://bgrbjrglw4o3" path="res://player.tscn" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://b27ihryopj8si" path="res://game.gd" id="1_0xm2m"]
 
 [node name="Node2D" type="Node2D" unique_id=50516024]
-
-[node name="CharacterBody2D" parent="." unique_id=1275902705 instance=ExtResource("1_ig7tw")]
-position = Vector2(-64, -32)
+script = ExtResource("1_0xm2m")
 
 [node name="Camera2D" type="Camera2D" parent="." unique_id=1051435438]
 y_sort_enabled = true
 
 [node name="Control" type="Control" parent="." unique_id=1905421616]
 layout_mode = 3
-anchors_preset = 0
-offset_left = -136.0
-offset_right = 40.0
-offset_bottom = 40.0
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 
 [node name="Button" type="Button" parent="Control" unique_id=2002532935]
 layout_mode = 0
-offset_right = 8.0
-offset_bottom = 8.0
+offset_left = 200.0
+offset_top = -296.0
+offset_right = 346.0
+offset_bottom = -233.0
 text = "Create Room"
 
 [node name="Label" type="Label" parent="Control" unique_id=476149776]
 layout_mode = 0
-offset_left = -206.0
-offset_right = -40.0
-offset_bottom = 56.0
+offset_left = -451.0
+offset_top = -294.0
+offset_right = 155.0
+offset_bottom = -238.0
 text = "Room ID"
+
+[connection signal="pressed" from="Control/Button" to="." method="_create_room"]

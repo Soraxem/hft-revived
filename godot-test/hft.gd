@@ -6,7 +6,13 @@ const PROD_ENDPOINT := "https://hft.soraxem.ch"
 
 var socket
 var remote_joystick = { "type": "joystick", "active": false, "x": 0, "y": 0 }
-var remote_joysticks: Dictionary[String, Dictionary] = {}
+var remote_joysticks: Dictionary[String, Vector2] = {}
+
+signal controller_connected(controller_id)
+signal controller_left(controller_id)
+
+func get_input_vector(id: String) -> Vector2:
+	return remote_joysticks[id]
 
 func fetch_json(url: String) -> Variant:
 	var http := HTTPRequest.new()
@@ -62,15 +68,18 @@ func create_room() -> RoomDetails:
 	return_value.room_id = response.get("room_id")
 	return_value.instance_url = response.get("instance_url")
 	return_value.instance_ws_url = response.get("instance_ws_url")
+	
+	socket = WebSocketPeer.new()
+	socket.connect_to_url(return_value.instance_ws_url + "/v1/game-ws/" + return_value.room_id)
+	
 	return return_value
 
 func _ready() -> void:
-	room = await create_room()
-	print(room.instance_url + "/r/" + room.room_id)
+	#room = await create_room()
+	#print(room.instance_url + "/r/" + room.room_id)
+	pass
 	
-	socket = WebSocketPeer.new()
-	socket.connect_to_url(room.instance_ws_url + "/v1/game-ws/" + room.room_id)
-
+	
 func _physics_process(delta: float) -> void:
 	if socket:
 		socket.poll()
@@ -85,7 +94,8 @@ func _physics_process(delta: float) -> void:
 					push_warning("Invalid JSON packet: " + text)
 					continue
 
-				print("Parsed JSON: ", data)
+				#print("Parsed JSON: ", data)
+				handle_data(data)
 				#remote_joystick = data
 				#remote_joysticks[data.get("controller_id")] = data
 		elif state == WebSocketPeer.STATE_CLOSING:
@@ -97,3 +107,27 @@ func _physics_process(delta: float) -> void:
 			print("WebSocket closed with code: %d, reason %s. Clean: %s" % [code, reason, code != -1])
 			set_process(false) # Stop processing.
 	pass
+
+func handle_data(data) -> void:
+	if data.has("ControllerMessage"):
+		var content = data.get("ControllerMessage")
+		var id = content.get("controller_id")
+		var message = content.get("message")
+		
+		if message.get("type") == "joystick":
+			var joy_vector = Vector2(message.get("x"), message.get("y"))
+			remote_joysticks[id] = joy_vector
+			pass
+		print(message)
+		
+	elif data.has("ControllerJoined"):
+		var content = data.get("ControllerJoined")
+		var id = content.get("controller_id")
+		remote_joysticks[id] = Vector2(0,0)
+		controller_connected.emit(id)
+		
+	elif data.has("ControllerLeft"):
+		var content = data.get("ControllerLeft")
+		var id = content.get("controller_id")
+		controller_left.emit(id)
+		remote_joysticks.erase(id)

@@ -5,20 +5,18 @@ const VERTICAL_SPEED = 180
 
 @onready var animated_sprite = $AnimatedSprite2D
 
+var controller_id
 var api
 
 func generate_color() -> void:
 	modulate = Color.from_hsv(randf(),0.8,1)
 
 func _ready() -> void:
-	api = Hft.new()
-	add_child(api)
-	
 	generate_color()
 
 func _physics_process(delta: float) -> void:
 	#handle_socket()
-	var move_vector = api.get_joystick_vector()
+	var move_vector = api.get_input_vector(controller_id)
 	
 	# Fetch direction of Movement
 	var speed_vector = Vector2(HORIZONTAL_SPEED, VERTICAL_SPEED)
