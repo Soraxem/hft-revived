@@ -2,6 +2,10 @@ import { ControllerCommunication } from "./communication.js";
 
 const canvas = document.querySelector("canvas");
 const context = canvas.getContext("2d");
+const active_points = new Map();
+
+// Prevent browser gestures on the canvas
+canvas.style.touchAction = "none";
 
 const communication = new ControllerCommunication({
     onMessage: (message) => {
@@ -73,8 +77,46 @@ function redrawCanvas() {
 
     drawCircle();
     drawInnerCircle();
+
+    drawLines();
 }
 
+const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
+const subtract = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
+const scale = (v, n) => ({ x: v.x * n, y: v.y * n });
+const length = v => Math.hypot(v.x, v.y);
+
+function limitLength(x, y, maxLength = 1) {
+  const length = Math.hypot(x, y);
+
+  if (length > maxLength) {
+    const scale = maxLength / length;
+    return { x: x * scale, y: y * scale };
+  }
+
+  return { x, y };
+}
+
+function drawLines() {
+
+    
+    
+    
+    active_points.forEach(drag => {
+
+        let difference = subtract(drag.start,  drag.current)
+        let normalized_difference = limitLength(difference.x, difference.y, joystickSize)
+
+        let new_current = subtract(drag.start, normalized_difference)
+
+        context.beginPath();
+        context.moveTo(drag.start.x, drag.start.y);
+        context.lineTo(new_current.x, new_current.y);
+        context.stroke();
+    });
+}
+
+// Converts CSS-pixels to canvas Pixels
 function getCanvasPoint(event) {
     const bounds = canvas.getBoundingClientRect();
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
@@ -87,9 +129,16 @@ function sendJoystick(active) {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
-    dragStart = getCanvasPoint(event);
+    let position = getCanvasPoint(event);
+    dragStart = position;
     dragEnd = dragStart;
     canvas.setPointerCapture(event.pointerId);
+
+    active_points.set(event.pointerId, {
+        start: position,
+        current: position, 
+    });
+
     redrawCanvas();
     sendJoystick(true);
 });
@@ -97,6 +146,12 @@ canvas.addEventListener("pointerdown", (event) => {
 canvas.addEventListener("pointermove", (event) => {
     if (!dragStart) return;
     dragEnd = getCanvasPoint(event);
+
+    if (active_points.has(event.pointerId)) {
+        const pointer = active_points.get(event.pointerId);
+        pointer.current = getCanvasPoint(event);
+    }
+
     redrawCanvas();
     sendJoystick(true);
 });
