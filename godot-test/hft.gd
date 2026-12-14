@@ -50,7 +50,7 @@ func get_joystick_vector() -> Vector2:
 	return Vector2(remote_joystick.get("x"), remote_joystick.get("y"))
 
 static func rest_api_url() -> String:
-	return DEV_ENDPOINT if OS.has_feature("editor") else PROD_ENDPOINT
+	return PROD_ENDPOINT
 
 static func ws_api_url() -> String:
 	return DEV_ENDPOINT if OS.has_feature("editor") else PROD_ENDPOINT
