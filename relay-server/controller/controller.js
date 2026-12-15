@@ -16,8 +16,8 @@ const communication = new ControllerCommunication({
     },
 });
 
-let dragStart = null;
-let dragEnd = null;
+let joystick_pointer_id = null;
+let actionpad_pointer_id = null;
 
 function resizeCanvas() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -29,7 +29,8 @@ function resizeCanvas() {
 
     // Joystick radius: 15% of the shorter screen dimension,
     // bounded between 60 and 120 CSS pixels.
-    joystickSize = Math.max(60, Math.min(Math.min(width, height) * 0.15, 120));
+    //joystickSize = Math.max(60, Math.min(Math.min(width, height) * 0.15, 120));
+    joystickSize = 60;
 
     redrawCanvas();
 }
@@ -37,11 +38,14 @@ function resizeCanvas() {
 let joystickSize;
 
 function drawCircle() {
+
+    const points = active_points.get(joystick_pointer_id);
+
     context.beginPath();
-    context.strokeStyle = "#0a0a0a";
-    context.fillStyle = "#11111137";
+    context.strokeStyle = "#c57be8";
+    context.fillStyle = "#40025d";
     context.lineWidth = 3;
-    context.arc(dragStart.x, dragStart.y, joystickSize*0.9, 0, Math.PI * 2);
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, 0, Math.PI * 2);
     context.fill();
     context.stroke();
 }
@@ -50,21 +54,63 @@ const clamp = (value, limit) => Math.max(-limit, Math.min(value, limit));
 
 function drawInnerCircle() {
 
-    const difference = {
-        x: clamp(dragEnd.x - dragStart.x, joystickSize*0.5),
-        y: clamp(dragEnd.y - dragStart.y, joystickSize*0.5),
-    };
-
-    const position = {
-        x: dragStart.x + difference.x,
-        y: dragStart.y + difference.y,
-    };
+    const points = active_points.get(joystick_pointer_id);
+    const difference = subtract(points.start, points.current);
+    const limited_difference = limitLength(difference.x, difference.y, joystickSize*0.5);
+    const position = subtract(points.start, limited_difference);
 
     context.beginPath();
-    context.strokeStyle = "#0a0a0a";
-    context.fillStyle = "#ac3c3c";
+    context.strokeStyle = "#72c1e3";
+    context.fillStyle = "#005e87";
     context.lineWidth = 3;
     context.arc(position.x, position.y, joystickSize*0.5, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+
+}
+
+function drawActionpad() {
+
+    const points = active_points.get(actionpad_pointer_id);
+
+    context.strokeStyle = "#c57be8";
+    context.lineWidth = 3;
+
+    context.beginPath();
+    context.fillStyle = "#96008e";
+    context.arc(points.start.x, points.start.y, joystickSize*0.3, 0, Math.PI*2);
+    context.fill();
+    context.stroke();
+
+    context.beginPath();
+    context.fillStyle = "#870000";
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(0-30), rad(0+30));
+    context.arc(points.start.x, points.start.y, joystickSize*0.5, rad(0+30), rad(0-30), true);
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(0-30), rad(0+30));
+    context.fill();
+    context.stroke();
+
+    context.beginPath();
+    context.fillStyle = "#248700";
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(90-30), rad(90+30));
+    context.arc(points.start.x, points.start.y, joystickSize*0.5, rad(90+30), rad(90-30), true);
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(90-30), rad(90+30));
+    context.fill();
+    context.stroke();
+
+    context.beginPath();
+    context.fillStyle = "#000087";
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(180-30), rad(180+30));
+    context.arc(points.start.x, points.start.y, joystickSize*0.5, rad(180+30), rad(180-30), true);
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(180-30), rad(180+30));
+    context.fill();
+    context.stroke();
+
+    context.beginPath();
+    context.fillStyle = "#aaac00";
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(270-30), rad(270+30));
+    context.arc(points.start.x, points.start.y, joystickSize*0.5, rad(270+30), rad(270-30), true);
+    context.arc(points.start.x, points.start.y, joystickSize*0.9, rad(270-30), rad(270+30));
     context.fill();
     context.stroke();
 }
@@ -73,18 +119,53 @@ function redrawCanvas() {
     const { width, height } = canvas.getBoundingClientRect();
     context.clearRect(0, 0, width, height);
 
-    if (!dragStart || !dragEnd) return;
-
-    drawCircle();
-    drawInnerCircle();
-
     drawLines();
+
+    drawSeperation();
+    drawBorder();
+
+    if (joystick_pointer_id !== null) {
+        drawCircle();
+        drawInnerCircle();
+    }
+
+    if (actionpad_pointer_id !== null) {
+        drawActionpad();
+    }
+    
+}
+
+function drawSeperation() {
+    const { width, height } = canvas.getBoundingClientRect();
+
+    context.strokeStyle = "#c57be8";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(width/2, 10);
+    context.lineTo(width/2, height-10);
+    context.stroke();
+}
+
+function drawBorder() {
+    const { width, height } = canvas.getBoundingClientRect();
+
+    context.strokeStyle = "#c57be8";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(0 + joystickSize, 0 + joystickSize);
+    context.lineTo(0 + joystickSize, height - joystickSize);
+    context.lineTo(width - joystickSize, height - joystickSize);
+    context.lineTo(width - joystickSize, 0 + joystickSize);
+    context.lineTo(0 + joystickSize, 0 + joystickSize);
+    context.stroke();
 }
 
 const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
 const subtract = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
 const scale = (v, n) => ({ x: v.x * n, y: v.y * n });
 const length = v => Math.hypot(v.x, v.y);
+
+const rad = deg => deg * (Math.PI / 180);
 
 function limitLength(x, y, maxLength = 1) {
   const length = Math.hypot(x, y);
@@ -99,9 +180,6 @@ function limitLength(x, y, maxLength = 1) {
 
 function drawLines() {
 
-    
-    
-    
     active_points.forEach(drag => {
 
         let difference = subtract(drag.start,  drag.current)
@@ -129,9 +207,9 @@ function sendJoystick(active) {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
+    const { width, height } = canvas.getBoundingClientRect();
     let position = getCanvasPoint(event);
-    dragStart = position;
-    dragEnd = dragStart;
+
     canvas.setPointerCapture(event.pointerId);
 
     active_points.set(event.pointerId, {
@@ -139,13 +217,17 @@ canvas.addEventListener("pointerdown", (event) => {
         current: position, 
     });
 
+    if (joystick_pointer_id == null && position.x > width/2) {
+        joystick_pointer_id = event.pointerId;
+    }
+    if (actionpad_pointer_id == null && position.x < width/2) {
+        actionpad_pointer_id = event.pointerId;
+    }
+
     redrawCanvas();
-    sendJoystick(true);
 });
 
 canvas.addEventListener("pointermove", (event) => {
-    if (!dragStart) return;
-    dragEnd = getCanvasPoint(event);
 
     if (active_points.has(event.pointerId)) {
         const pointer = active_points.get(event.pointerId);
@@ -153,15 +235,19 @@ canvas.addEventListener("pointermove", (event) => {
     }
 
     redrawCanvas();
-    sendJoystick(true);
 });
 
-function finishDrag() {
-    const wasDragging = dragStart !== null;
-    dragStart = null;
-    dragEnd = null;
+function finishDrag(event) {
+
+    active_points.delete(event.pointerId);
+    if (joystick_pointer_id == event.pointerId) {
+        joystick_pointer_id = null;
+    }
+    if (actionpad_pointer_id == event.pointerId) {
+        actionpad_pointer_id = null;
+    }
+
     redrawCanvas();
-    if (wasDragging) sendJoystick(false);
 }
 
 canvas.addEventListener("pointerup", finishDrag);
