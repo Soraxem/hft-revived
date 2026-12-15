@@ -127,6 +127,7 @@ function redrawCanvas() {
     if (joystick_pointer_id !== null) {
         drawCircle();
         drawInnerCircle();
+        sendJoystick();
     }
 
     if (actionpad_pointer_id !== null) {
@@ -163,6 +164,7 @@ function drawBorder() {
 const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
 const subtract = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
 const scale = (v, n) => ({ x: v.x * n, y: v.y * n });
+const scaleDown = (v, n) => ({ x: v.x / n, y: v.y / n });
 const length = v => Math.hypot(v.x, v.y);
 
 const rad = deg => deg * (Math.PI / 180);
@@ -200,10 +202,17 @@ function getCanvasPoint(event) {
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
 }
 
-function sendJoystick(active) {
-    const x = active ? clamp(dragEnd.x - dragStart.x, joystickSize * 0.5) / (joystickSize * 0.5) : 0;
-    const y = active ? clamp(dragEnd.y - dragStart.y, joystickSize * 0.5) / (joystickSize * 0.5) : 0;
-    communication.send({ type: "joystick", active, x, y });
+function sendJoystick() {
+    let vector = {x: 0, y: 0};
+    if (joystick_pointer_id !== null) {
+        const points = active_points.get(joystick_pointer_id);
+        const difference = subtract(points.start, points.current);
+        const limited_difference = limitLength(difference.x, difference.y, joystickSize*0.5);
+        vector = scaleDown(limited_difference, joystickSize*0.5);
+        
+    }
+    console.log(vector);
+    communication.send({ type: "joystick", x: vector.x , y: vector.y });
 }
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -242,6 +251,7 @@ function finishDrag(event) {
     active_points.delete(event.pointerId);
     if (joystick_pointer_id == event.pointerId) {
         joystick_pointer_id = null;
+        sendJoystick();
     }
     if (actionpad_pointer_id == event.pointerId) {
         actionpad_pointer_id = null;

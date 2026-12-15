@@ -115,7 +115,8 @@ func handle_data(data) -> void:
 		var message = content.get("message")
 		
 		if message.get("type") == "joystick":
-			var joy_vector = Vector2(message.get("x"), message.get("y"))
+			var joy_vector = Vector2(-message.get("x"), -message.get("y"))
+			joy_vector.limit_length()
 			remote_joysticks[id] = joy_vector
 			pass
 		print(message)
