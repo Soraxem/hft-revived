@@ -15,7 +15,7 @@ func _ready() -> void:
 	generate_color()
 
 func _physics_process(delta: float) -> void:
-	#handle_socket()
+	
 	var move_vector = api.get_input_vector(controller_id)
 	
 	# Fetch direction of Movement
@@ -40,3 +40,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		animated_sprite.pause()
 		animated_sprite.set_frame_and_progress(0,0)
+	
+	var actions = api.get_pressed_actions(controller_id)
+	
+	for action in actions:
+		#print(action)
+		if action == "middle":
+			generate_color()
+			print("Hurray!")

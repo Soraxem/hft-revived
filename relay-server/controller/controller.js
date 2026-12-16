@@ -166,8 +166,11 @@ const subtract = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
 const scale = (v, n) => ({ x: v.x * n, y: v.y * n });
 const scaleDown = (v, n) => ({ x: v.x / n, y: v.y / n });
 const length = v => Math.hypot(v.x, v.y);
+const alpha = v => Math.asin(v.x/length(v))
+const beta = v => Math.acos(v.y/length(v))
 
 const rad = deg => deg * (Math.PI / 180);
+const deg = rad => rad / (Math.PI / 180);
 
 function limitLength(x, y, maxLength = 1) {
   const length = Math.hypot(x, y);
@@ -215,6 +218,36 @@ function sendJoystick() {
     communication.send({ type: "joystick", x: vector.x , y: vector.y });
 }
 
+function sendActionpad() {
+    const points = active_points.get(actionpad_pointer_id);
+    const difference = subtract(points.start, points.current);
+    const drag_length = length(difference);
+
+    if (drag_length < joystickSize*0.3) {
+        console.log("middle");
+        communication.send({ type: "action", action: "middle" });
+    }
+
+    if (drag_length > joystickSize*0.5) {
+        if (deg(beta(difference)) > 150) {
+            console.log("down");
+            communication.send({ type: "action", action: "down" });
+        }
+        if (deg(beta(difference)) < 30) {
+            console.log("up");
+            communication.send({ type: "action", action: "up" });
+        }
+        if (deg(alpha(difference)) > 60) {
+            console.log("left");
+            communication.send({ type: "action", action: "left" });
+        }
+        if (deg(alpha(difference)) < -60) {
+            console.log("right");
+            communication.send({ type: "action", action: "right" });
+        }
+    }
+}
+
 canvas.addEventListener("pointerdown", (event) => {
     const { width, height } = canvas.getBoundingClientRect();
     let position = getCanvasPoint(event);
@@ -248,14 +281,17 @@ canvas.addEventListener("pointermove", (event) => {
 
 function finishDrag(event) {
 
-    active_points.delete(event.pointerId);
+    if (actionpad_pointer_id == event.pointerId) {
+        sendActionpad();
+        actionpad_pointer_id = null;
+    }
+
     if (joystick_pointer_id == event.pointerId) {
         joystick_pointer_id = null;
         sendJoystick();
     }
-    if (actionpad_pointer_id == event.pointerId) {
-        actionpad_pointer_id = null;
-    }
+
+    active_points.delete(event.pointerId);
 
     redrawCanvas();
 }

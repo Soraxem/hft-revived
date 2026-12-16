@@ -249,7 +249,7 @@ async fn controller_ws( ws: WebSocket, room: &str, state: &State<AppState> ) -> 
                             message: serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text.to_string()))
                         };
 
-                        print!("Message is: {message:?}");
+                        //print!("Message is: {message:?}");
 
                         let _ = to_game.send(message);
 

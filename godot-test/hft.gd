@@ -7,12 +7,18 @@ const PROD_ENDPOINT := "https://hft.soraxem.ch"
 var socket
 var remote_joystick = { "type": "joystick", "active": false, "x": 0, "y": 0 }
 var remote_joysticks: Dictionary[String, Vector2] = {}
+var remote_actions: Dictionary[String, Array] = {}
 
 signal controller_connected(controller_id)
 signal controller_left(controller_id)
 
 func get_input_vector(id: String) -> Vector2:
 	return remote_joysticks[id]
+
+func get_pressed_actions(id: String) -> Array:
+	var action_qeue = remote_actions[id]
+	remote_actions[id] = []
+	return action_qeue
 
 func fetch_json(url: String) -> Variant:
 	var http := HTTPRequest.new()
@@ -50,7 +56,8 @@ func get_joystick_vector() -> Vector2:
 	return Vector2(remote_joystick.get("x"), remote_joystick.get("y"))
 
 static func rest_api_url() -> String:
-	return PROD_ENDPOINT
+	#return PROD_ENDPOINT
+	return DEV_ENDPOINT
 
 static func ws_api_url() -> String:
 	return DEV_ENDPOINT if OS.has_feature("editor") else PROD_ENDPOINT
@@ -119,12 +126,18 @@ func handle_data(data) -> void:
 			joy_vector.limit_length()
 			remote_joysticks[id] = joy_vector
 			pass
-		print(message)
+		if message.get("type") == "action":
+			var action = message.get("action")
+			remote_actions[id].append(action)
+			#print(action)
+			pass
+		#print(message)
 		
 	elif data.has("ControllerJoined"):
 		var content = data.get("ControllerJoined")
 		var id = content.get("controller_id")
 		remote_joysticks[id] = Vector2(0,0)
+		remote_actions[id] = []
 		controller_connected.emit(id)
 		
 	elif data.has("ControllerLeft"):
@@ -132,3 +145,4 @@ func handle_data(data) -> void:
 		var id = content.get("controller_id")
 		controller_left.emit(id)
 		remote_joysticks.erase(id)
+		remote_actions.erase(id)
